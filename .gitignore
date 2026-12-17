@@ -1,0 +1,5 @@
+
+# Agent handoff (local session state)
+.agents/
+.env
+node_modules
