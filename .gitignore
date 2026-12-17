@@ -3,3 +3,4 @@
 .agents/
 .env
 node_modules
+.update.lock

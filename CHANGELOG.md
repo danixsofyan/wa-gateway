@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- `deploy/update.sh` takes a lock so overlapping cron runs never recreate the container at once, and never builds on the server.
+
 ## [0.1.0] - 2026-12-17
 
 ### Added
