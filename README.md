@@ -36,11 +36,13 @@ Webhook (gateway to client, `Authorization: Bearer <webhookToken>`), one-to-one 
   "message": "Halo",
   "id": "3EB0…",
   "timestamp": "1797500000",
-  "media": false
+  "media": false,
+  "fromMe": false
 }
 ```
 
-Store each `id` once: the gateway retries for about 15 s when the webhook fails (5xx, 429, network).
+`fromMe: true` marks a reply the owner typed on the linked phone (`sender` is then the customer);
+messages sent through `/send` are never forwarded. Store each `id` once: the gateway retries for about 15 s when the webhook fails (5xx, 429, network).
 
 ## Run
 

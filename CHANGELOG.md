@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-17
+
+### Added
+
+- Replies the owner types on the linked phone are forwarded with `fromMe: true`, so a client can see that a person took over the chat; messages sent through `/send` are still never forwarded.
+
 ### Fixed
 
 - `deploy/update.sh` takes a lock so overlapping cron runs never recreate the container at once, and never builds on the server.
