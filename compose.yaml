@@ -1,0 +1,15 @@
+# The gateway listens on a LAN address only; a TLS reverse proxy (for example Nginx Proxy Manager)
+# publishes it. Sessions and WhatsApp keys live in the data volume. Settings: .env (see .env.example).
+name: wa-gateway
+services:
+  gateway:
+    image: ${IMAGE:-ghcr.io/danixsofyan/wa-gateway}:${IMAGE_TAG:-latest}
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - ${BIND_ADDRESS:-127.0.0.1}:${HOST_PORT:-3410}:${PORT:-3000}
+    volumes:
+      - data:/data
+volumes:
+  data:
