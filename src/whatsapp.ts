@@ -25,6 +25,13 @@ import {
   type FileInput,
   type Picture,
 } from './media.ts'
+import {
+  collect,
+  RECEIPT_BATCH,
+  receiptStatus,
+  receiptsUrl,
+  type ReceiptStatus,
+} from './receipts.ts'
 import type { SessionConfig } from './sessions.ts'
 
 export type Status = 'connecting' | 'qr' | 'open' | 'logged_out'
@@ -42,6 +49,8 @@ export type Runtime = {
   /** Recently received files by message id, for `GET media/{id}`; lost on a restart. */
   media: Map<string, WAMessage>
   avatars: Map<string, { at: number; picture: Picture | null }>
+  /** Delivery and read marks waiting for the next webhook call. */
+  receipts: Map<string, ReceiptStatus>
 }
 
 export const newRuntime = (config: SessionConfig): Runtime => ({
@@ -54,6 +63,7 @@ export const newRuntime = (config: SessionConfig): Runtime => ({
   queue: Promise.resolve(),
   media: new Map(),
   avatars: new Map(),
+  receipts: new Map(),
 })
 
 const digitsOf = (jid: string) => jid.split('@')[0]!.split(':')[0]!
@@ -67,10 +77,15 @@ function phoneOf(key: WAMessageKey) {
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** Posts with exponential retries (1, 2, 4… s); clients store each message id once. */
-async function deliver(rt: Runtime, payload: object, log: Logger) {
+async function deliver(
+  rt: Runtime,
+  payload: object,
+  log: Logger,
+  url: string = rt.config.webhookUrl
+) {
   for (let attempt = 0; attempt < config.webhookAttempts; attempt++) {
     try {
-      const response = await fetch(rt.config.webhookUrl, {
+      const response = await fetch(url, {
         method: 'POST',
         headers: {
           authorization: `Bearer ${rt.config.webhookToken}`,
@@ -128,6 +143,24 @@ async function forward(rt: Runtime, message: WAMessage, log: Logger) {
   if (delivered && !key.fromMe) await rt.socket?.readMessages([key]).catch(() => undefined)
 }
 
+/**
+ * Collects receipts and posts them together. The wait is longer than the pause after a send, so the
+ * client has the message id from `/send` before its first receipt arrives.
+ */
+function queueReceipt(rt: Runtime, id: string, status: ReceiptStatus, log: Logger) {
+  if (rt.receipts.size === 0) {
+    setTimeout(() => {
+      const receipts = [...rt.receipts].map(([id, status]) => ({ id, status }))
+      rt.receipts.clear()
+      const url = receiptsUrl(rt.config.webhookUrl)
+      for (let i = 0; i < receipts.length; i += RECEIPT_BATCH) {
+        void deliver(rt, { receipts: receipts.slice(i, i + RECEIPT_BATCH) }, log, url)
+      }
+    }, config.sendGapMs + config.receiptDelayMs)
+  }
+  collect(rt.receipts, id, status)
+}
+
 const authDir = (dataDir: string, id: string) => join(dataDir, 'auth', id)
 
 export async function connect(rt: Runtime, dataDir: string, log: Logger) {
@@ -145,6 +178,12 @@ export async function connect(rt: Runtime, dataDir: string, log: Logger) {
   rt.socket = sock
   sock.ev.on('creds.update', saveCreds)
   sock.ev.on('connection.update', (update) => void onConnection(rt, sock, update, dataDir, log))
+  sock.ev.on('messages.update', (updates) => {
+    for (const { key, update } of updates) {
+      const status = receiptStatus(update.status)
+      if (status && key.fromMe && key.id) queueReceipt(rt, key.id, status, log)
+    }
+  })
   sock.ev.on('messages.upsert', ({ messages, type }) => {
     for (const message of messages) {
       if (isForwarded(message, type)) void forward(rt, message, log)

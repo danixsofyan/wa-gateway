@@ -52,6 +52,17 @@ webhook. The type and name come from the sender, so check them before you trust 
 `fromMe: true` marks a reply the owner typed on the linked phone (`sender` is then the customer);
 messages sent through `/send` are never forwarded. Store each `id` once: the gateway retries for about 15 s when the webhook fails (5xx, 429, network).
 
+Receipts go to `<webhookUrl>/receipts` with the same token, at most 100 per call:
+
+```json
+{ "receipts": [{ "id": "3EB0…", "status": "delivered" }] }
+```
+
+`status` is `delivered`, `read` or `failed` (WhatsApp refused the message after the send). Receipts
+can repeat or arrive out of order, so never move a message back. `read` only arrives when the
+customer has read receipts on. Clients that do not need receipts can answer 404. Receipts that wait
+during a gateway restart are lost.
+
 ## Run
 
 ```sh

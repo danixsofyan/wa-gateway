@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-23
+
+### Added
+
+- Delivered, read and failed marks of sent messages are posted to `<webhookUrl>/receipts`. The message webhook is unchanged; clients without that path can answer 404.
+
 ## [0.3.0] - 2026-12-23
 
 ### Added

@@ -33,5 +33,7 @@ export const config = {
   typingPerCharMs: int('TYPING_PER_CHAR_MS', 25, 0, 1000),
   typingMaxMs: int('TYPING_MAX_MS', 4000, 0, 60_000),
   sendGapMs: int('SEND_GAP_MS', 1000, 0, 60_000),
+  /** Wait before posting receipts, on top of SEND_GAP_MS. */
+  receiptDelayMs: int('RECEIPT_DELAY_MS', 2000, 0, 60_000),
   qrWidth: int('QR_WIDTH', 480, 128, 2048),
 }
