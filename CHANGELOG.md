@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-23
+
+### Added
+
+- `POST /s/{id}/send-file` sends photos, videos, audio and documents.
+- `GET /s/{id}/media/{messageId}` returns a recently received file, and the webhook describes it in `file`.
+- `POST /s/{id}/avatar` returns a customer's profile picture, cached for a day.
+
+### Fixed
+
+- Replies typed on the linked phone are now really forwarded with `fromMe: true`; 0.2.0 announced this but shipped without the code.
+- Messages that arrived while the gateway was offline are forwarded after the reconnect instead of being dropped.
+- Captions and files in disappearing messages and documents with a caption are recognised.
+
 ## [0.2.0] - 2026-12-17
 
 ### Added

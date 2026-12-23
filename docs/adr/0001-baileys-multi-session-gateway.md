@@ -38,3 +38,9 @@ long-lived WhatsApp connection open.
   with 503 until then.
 - Losing the data volume means every number must scan a QR code again.
 - Adding a client is an admin API call; there is no dashboard yet.
+
+## Update 2026-12-23: files and profile pictures
+
+- Files are sent as base64 JSON (`send-file`, at most `MAX_FILE_BYTES`) through the same per-number queue. Received files stay on WhatsApp; the gateway keeps only the message (the keys) in memory and downloads the file when the client asks, so no customer file is ever written to its disk. After a restart those ids are gone, so clients fetch right after the webhook.
+- Profile pictures are asked from WhatsApp at most once a day per number to keep the traffic close to a normal device.
+- Messages that waited while the gateway was offline arrive from Baileys as `append` and are forwarded; our own sends, also `append`, are not.

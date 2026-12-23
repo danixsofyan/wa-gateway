@@ -12,9 +12,20 @@ import {
   tokenMatches,
   type SessionConfig,
 } from './sessions.ts'
-import { connect, logout, newRuntime, remove, sendText, type Runtime } from './whatsapp.ts'
+import { avatar, downloadMedia, parseFileInput, type Picture } from './media.ts'
+import {
+  connect,
+  logout,
+  newRuntime,
+  remove,
+  sendFile,
+  sendText,
+  type Runtime,
+} from './whatsapp.ts'
 
-const { adminToken, dataDir, port, maxBodyBytes, maxTextLength } = config
+const { adminToken, dataDir, port, maxBodyBytes, maxFileBytes, maxTextLength } = config
+/** Base64 grows a file by a third; the rest of the JSON fits in the normal body limit. */
+const maxFileBody = Math.ceil(maxFileBytes / 3) * 4 + maxBodyBytes
 const SESSIONS_FILE = join(dataDir, 'sessions.json')
 
 /** Message text and phone numbers are never logged. */
@@ -38,12 +49,18 @@ function isAdmin(request: IncomingMessage) {
   return given.length === expected.length && timingSafeEqual(given, expected)
 }
 
-async function readJson(request: IncomingMessage): Promise<Record<string, unknown>> {
-  let raw = ''
+async function readJson(
+  request: IncomingMessage,
+  limit = maxBodyBytes
+): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = []
+  let size = 0
   for await (const chunk of request) {
-    raw += chunk
-    if (raw.length > maxBodyBytes) throw new HttpError(413, 'body too large')
+    size += chunk.length
+    if (size > limit) throw new HttpError(413, 'body too large')
+    chunks.push(chunk)
   }
+  const raw = Buffer.concat(chunks).toString('utf8')
   try {
     const value: unknown = JSON.parse(raw || '{}')
     return value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
@@ -55,6 +72,17 @@ async function readJson(request: IncomingMessage): Promise<Record<string, unknow
 function reply(response: ServerResponse, status: number, body: object) {
   response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' })
   response.end(JSON.stringify(body))
+}
+
+function replyPicture(response: ServerResponse, picture: Picture | null) {
+  if (!picture) throw new HttpError(404, 'not found')
+  response.writeHead(200, {
+    'content-type': picture.mimeType,
+    'content-length': picture.body.length,
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+  })
+  response.end(picture.body)
 }
 
 const persist = () =>
@@ -122,8 +150,25 @@ async function send(rt: Runtime, request: IncomingMessage, response: ServerRespo
   reply(response, 200, { id: await sendText(rt, to, text) })
 }
 
+async function sendFileRoute(rt: Runtime, request: IncomingMessage, response: ServerResponse) {
+  const input = parseFileInput(await readJson(request, maxFileBody))
+  if (typeof input === 'string') throw new HttpError(400, `invalid ${input}`)
+  if (rt.status !== 'open') throw new HttpError(503, 'not connected')
+  reply(response, 200, { id: await sendFile(rt, input) })
+}
+
+/** The number travels in the body, so it never lands in a proxy's access log. */
+async function avatarRoute(rt: Runtime, request: IncomingMessage, response: ServerResponse) {
+  const { phone } = await readJson(request)
+  if (typeof phone !== 'string' || !/^\d{8,15}$/.test(phone)) {
+    throw new HttpError(400, 'invalid phone')
+  }
+  if (rt.status !== 'open') throw new HttpError(503, 'not connected')
+  replyPicture(response, await avatar(rt, phone))
+}
+
 async function sessionRoute(request: IncomingMessage, response: ServerResponse, parts: string[]) {
-  const [, id, action] = parts
+  const [, id, action, item] = parts
   const rt = id ? runtimes.get(id) : undefined
   if (!rt || !tokenMatches(bearer(request), rt.config.tokenHash)) {
     throw new HttpError(401, 'unauthorized')
@@ -132,6 +177,14 @@ async function sessionRoute(request: IncomingMessage, response: ServerResponse, 
     return reply(response, 200, { status: rt.status, qr: rt.qr, me: rt.me })
   }
   if (action === 'send' && request.method === 'POST') return send(rt, request, response)
+  if (action === 'send-file' && request.method === 'POST') {
+    return sendFileRoute(rt, request, response)
+  }
+  if (action === 'avatar' && request.method === 'POST') return avatarRoute(rt, request, response)
+  if (action === 'media' && item && request.method === 'GET') {
+    const child = log.child({ session: rt.config.id })
+    return replyPicture(response, await downloadMedia(rt, item, child))
+  }
   if (action === 'logout' && request.method === 'POST') {
     await logout(rt)
     return reply(response, 200, { ok: true })

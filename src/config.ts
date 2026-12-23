@@ -21,6 +21,10 @@ export const config = {
   dataDir: process.env.DATA_DIR?.trim() || '/data',
   logLevel: process.env.LOG_LEVEL?.trim() || 'info',
   maxBodyBytes: int('MAX_BODY_BYTES', 16_384, 1024, 1_048_576),
+  /** Largest file accepted by /send-file and served by /media. */
+  maxFileBytes: int('MAX_FILE_BYTES', 16_777_216, 1024, 67_108_864),
+  mediaCache: int('MEDIA_CACHE', 500, 0, 10_000),
+  avatarCache: int('AVATAR_CACHE', 1000, 1, 10_000),
   maxTextLength: int('MAX_TEXT_LENGTH', 4096, 1, 65_536),
   webhookTimeoutMs: int('WEBHOOK_TIMEOUT_MS', 15_000, 1000, 120_000),
   webhookAttempts: int('WEBHOOK_ATTEMPTS', 5, 1, 10),

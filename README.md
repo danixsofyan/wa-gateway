@@ -20,11 +20,14 @@ Admin (`Authorization: Bearer ADMIN_TOKEN`):
 
 Client (`Authorization: Bearer <session token>`):
 
-| Method and path       | Body / result                                                                                      |
-| --------------------- | -------------------------------------------------------------------------------------------------- |
-| `GET /s/{id}/status`  | `{ status: connecting \| qr \| open \| logged_out, qr: PNG data URL or null, me: number or null }` |
-| `POST /s/{id}/send`   | `{ to: "6281…", text }` returns `{ id }`; 503 when not linked. Shows "typing…", one send at a time |
-| `POST /s/{id}/logout` | Unlinks the number; a new QR code follows                                                          |
+| Method and path                 | Body / result                                                                                                                                             |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /s/{id}/status`            | `{ status: connecting \| qr \| open \| logged_out, qr: PNG data URL or null, me: number or null }`                                                        |
+| `POST /s/{id}/send`             | `{ to: "6281…", text }` returns `{ id }`; 503 when not linked. Shows "typing…", one send at a time                                                        |
+| `POST /s/{id}/send-file`        | `{ to, mimeType, name, caption?, data: base64 }` returns `{ id }`; at most `MAX_FILE_BYTES`. JPEG, PNG, MP4 and audio show inline, the rest is a document |
+| `POST /s/{id}/avatar`           | `{ phone }` returns the profile picture; 404 when hidden or unset. Asked from WhatsApp once a day per number                                              |
+| `GET /s/{id}/media/{messageId}` | The file of a recently received message; 404 after a restart or after `MEDIA_CACHE` newer files                                                           |
+| `POST /s/{id}/logout`           | Unlinks the number; a new QR code follows                                                                                                                 |
 
 Webhook (gateway to client, `Authorization: Bearer <webhookToken>`), one-to-one messages only:
 
@@ -37,9 +40,14 @@ Webhook (gateway to client, `Authorization: Bearer <webhookToken>`), one-to-one 
   "id": "3EB0…",
   "timestamp": "1797500000",
   "media": false,
+  "file": null,
   "fromMe": false
 }
 ```
+
+With a photo, video, audio, sticker or document, `media` is true and `file` is
+`{ mimeType, fileName, size }`; fetch the bytes with `GET /s/{id}/media/{messageId}` right after the
+webhook. The type and name come from the sender, so check them before you trust them.
 
 `fromMe: true` marks a reply the owner typed on the linked phone (`sender` is then the customer);
 messages sent through `/send` are never forwarded. Store each `id` once: the gateway retries for about 15 s when the webhook fails (5xx, 429, network).

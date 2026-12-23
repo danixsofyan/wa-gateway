@@ -8,6 +8,7 @@ import makeWASocket, {
   isPnUser,
   jidNormalizedUser,
   useMultiFileAuthState,
+  type AnyMessageContent,
   type ConnectionState,
   type WAMessage,
   type WAMessageKey,
@@ -16,6 +17,14 @@ import makeWASocket, {
 import type { Logger } from 'pino'
 import QRCode from 'qrcode'
 import { config } from './config.ts'
+import {
+  describeMedia,
+  fileContent,
+  remember,
+  textOf,
+  type FileInput,
+  type Picture,
+} from './media.ts'
 import type { SessionConfig } from './sessions.ts'
 
 export type Status = 'connecting' | 'qr' | 'open' | 'logged_out'
@@ -30,6 +39,9 @@ export type Runtime = {
   stopped: boolean
   /** Sends go out one at a time per number, at a human pace. */
   queue: Promise<unknown>
+  /** Recently received files by message id, for `GET media/{id}`; lost on a restart. */
+  media: Map<string, WAMessage>
+  avatars: Map<string, { at: number; picture: Picture | null }>
 }
 
 export const newRuntime = (config: SessionConfig): Runtime => ({
@@ -40,6 +52,8 @@ export const newRuntime = (config: SessionConfig): Runtime => ({
   me: null,
   stopped: false,
   queue: Promise.resolve(),
+  media: new Map(),
+  avatars: new Map(),
 })
 
 const digitsOf = (jid: string) => jid.split('@')[0]!.split(':')[0]!
@@ -49,26 +63,6 @@ function phoneOf(key: WAMessageKey) {
   const jid = [key.remoteJid, key.remoteJidAlt].find((candidate) => isPnUser(candidate ?? ''))
   return jid ? digitsOf(jid) : null
 }
-
-function textOf(message: WAMessage['message']) {
-  return (
-    message?.conversation ??
-    message?.extendedTextMessage?.text ??
-    message?.imageMessage?.caption ??
-    message?.videoMessage?.caption ??
-    message?.documentMessage?.caption ??
-    ''
-  )
-}
-
-const hasMedia = (message: WAMessage['message']) =>
-  Boolean(
-    message?.imageMessage ??
-    message?.videoMessage ??
-    message?.documentMessage ??
-    message?.audioMessage ??
-    message?.stickerMessage
-  )
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -100,28 +94,38 @@ async function deliver(rt: Runtime, payload: object, log: Logger) {
   return false
 }
 
+/**
+ * Baileys reports messages that waited while the gateway was offline as `append`, and our own
+ * `/send` messages too. A reply typed on the phone arrives as `notify`.
+ */
+export const isForwarded = (message: WAMessage, type: string) =>
+  type === 'notify' || !message.key.fromMe
+
 async function forward(rt: Runtime, message: WAMessage, log: Logger) {
   const { key } = message
-  if (key.fromMe || !key.remoteJid || isJidGroup(key.remoteJid)) return
+  if (!key.remoteJid || isJidGroup(key.remoteJid)) return
   if (key.remoteJid === 'status@broadcast' || !key.id) return
   const sender = phoneOf(key)
   const text = textOf(message.message)
-  const media = hasMedia(message.message)
+  const media = describeMedia(message.message)
   if (!sender || (!text && !media)) return
+  if (media) remember(rt.media, key.id, message, config.mediaCache)
   const delivered = await deliver(
     rt,
     {
       device: rt.me,
       sender,
-      name: message.pushName ?? null,
+      name: key.fromMe ? null : (message.pushName ?? null),
       message: text,
       id: key.id,
       timestamp: String(message.messageTimestamp ?? ''),
-      media,
+      media: Boolean(media),
+      file: media,
+      fromMe: Boolean(key.fromMe),
     },
     log
   )
-  if (delivered) await rt.socket?.readMessages([key]).catch(() => undefined)
+  if (delivered && !key.fromMe) await rt.socket?.readMessages([key]).catch(() => undefined)
 }
 
 const authDir = (dataDir: string, id: string) => join(dataDir, 'auth', id)
@@ -142,8 +146,9 @@ export async function connect(rt: Runtime, dataDir: string, log: Logger) {
   sock.ev.on('creds.update', saveCreds)
   sock.ev.on('connection.update', (update) => void onConnection(rt, sock, update, dataDir, log))
   sock.ev.on('messages.upsert', ({ messages, type }) => {
-    if (type !== 'notify') return
-    for (const message of messages) void forward(rt, message, log)
+    for (const message of messages) {
+      if (isForwarded(message, type)) void forward(rt, message, log)
+    }
   })
 }
 
@@ -178,18 +183,23 @@ async function onConnection(
   )
 }
 
-/** Shows "typing…" for a moment, then sends; queued per number. */
-export function sendText(rt: Runtime, to: string, text: string): Promise<string> {
+/** Runs one send at a time per number, with a pause after it. */
+function enqueue(
+  rt: Runtime,
+  to: string,
+  content: AnyMessageContent,
+  typingMs: number
+): Promise<string> {
   const run = async () => {
     const sock = rt.socket
     if (!sock || rt.status !== 'open') throw new Error('not connected')
     const jid = `${to}@s.whatsapp.net`
-    await sock.sendPresenceUpdate('composing', jid).catch(() => undefined)
-    await sleep(
-      Math.min(config.typingMaxMs, config.typingBaseMs + text.length * config.typingPerCharMs)
-    )
-    const sent = await sock.sendMessage(jid, { text })
-    await sock.sendPresenceUpdate('paused', jid).catch(() => undefined)
+    if (typingMs > 0) {
+      await sock.sendPresenceUpdate('composing', jid).catch(() => undefined)
+      await sleep(typingMs)
+    }
+    const sent = await sock.sendMessage(jid, content)
+    if (typingMs > 0) await sock.sendPresenceUpdate('paused', jid).catch(() => undefined)
     await sleep(config.sendGapMs)
     return sent?.key.id ?? ''
   }
@@ -197,6 +207,17 @@ export function sendText(rt: Runtime, to: string, text: string): Promise<string>
   rt.queue = result.catch(() => undefined)
   return result
 }
+
+/** Shows "typing…" for a moment, then sends. */
+export const sendText = (rt: Runtime, to: string, text: string) =>
+  enqueue(
+    rt,
+    to,
+    { text },
+    Math.min(config.typingMaxMs, config.typingBaseMs + text.length * config.typingPerCharMs)
+  )
+
+export const sendFile = (rt: Runtime, file: FileInput) => enqueue(rt, file.to, fileContent(file), 0)
 
 /** Unlinks the number; the session reconnects and shows a new QR code. */
 export async function logout(rt: Runtime) {
