@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-24
+
+### Added
+
+- `POST /s/{id}/send` accepts `typing: false` to send at once, for replies a person already typed. The default still shows "typing…".
+
+### Changed
+
+- The pause between two sends no longer delays the answer of the first one.
+- Receipts are posted after one second instead of three (`RECEIPT_DELAY_MS` defaults to 1000).
+
 ## [0.4.0] - 2026-12-23
 
 ### Added

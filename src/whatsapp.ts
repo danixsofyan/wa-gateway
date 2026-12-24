@@ -144,8 +144,8 @@ async function forward(rt: Runtime, message: WAMessage, log: Logger) {
 }
 
 /**
- * Collects receipts and posts them together. The wait is longer than the pause after a send, so the
- * client has the message id from `/send` before its first receipt arrives.
+ * Collects receipts and posts them together. The wait gives the client time to store the message id
+ * from `/send` before its first receipt arrives.
  */
 function queueReceipt(rt: Runtime, id: string, status: ReceiptStatus, log: Logger) {
   if (rt.receipts.size === 0) {
@@ -156,7 +156,7 @@ function queueReceipt(rt: Runtime, id: string, status: ReceiptStatus, log: Logge
       for (let i = 0; i < receipts.length; i += RECEIPT_BATCH) {
         void deliver(rt, { receipts: receipts.slice(i, i + RECEIPT_BATCH) }, log, url)
       }
-    }, config.sendGapMs + config.receiptDelayMs)
+    }, config.receiptDelayMs)
   }
   collect(rt.receipts, id, status)
 }
@@ -222,7 +222,7 @@ async function onConnection(
   )
 }
 
-/** Runs one send at a time per number, with a pause after it. */
+/** Runs one send at a time per number. The pause after it delays the next send, not the answer. */
 function enqueue(
   rt: Runtime,
   to: string,
@@ -239,21 +239,25 @@ function enqueue(
     }
     const sent = await sock.sendMessage(jid, content)
     if (typingMs > 0) await sock.sendPresenceUpdate('paused', jid).catch(() => undefined)
-    await sleep(config.sendGapMs)
     return sent?.key.id ?? ''
   }
   const result = rt.queue.then(run, run)
-  rt.queue = result.catch(() => undefined)
+  rt.queue = result.then(
+    () => sleep(config.sendGapMs),
+    () => undefined
+  )
   return result
 }
 
-/** Shows "typing…" for a moment, then sends. */
-export const sendText = (rt: Runtime, to: string, text: string) =>
+/** Shows "typing…" for a moment when asked, then sends. */
+export const sendText = (rt: Runtime, to: string, text: string, typing: boolean) =>
   enqueue(
     rt,
     to,
     { text },
-    Math.min(config.typingMaxMs, config.typingBaseMs + text.length * config.typingPerCharMs)
+    typing
+      ? Math.min(config.typingMaxMs, config.typingBaseMs + text.length * config.typingPerCharMs)
+      : 0
   )
 
 export const sendFile = (rt: Runtime, file: FileInput) => enqueue(rt, file.to, fileContent(file), 0)

@@ -23,7 +23,7 @@ Client (`Authorization: Bearer <session token>`):
 | Method and path                 | Body / result                                                                                                                                             |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /s/{id}/status`            | `{ status: connecting \| qr \| open \| logged_out, qr: PNG data URL or null, me: number or null }`                                                        |
-| `POST /s/{id}/send`             | `{ to: "6281…", text }` returns `{ id }`; 503 when not linked. Shows "typing…", one send at a time                                                        |
+| `POST /s/{id}/send`             | `{ to: "6281…", text, typing? }` returns `{ id }`; 503 when not linked. Shows "typing…" unless `typing` is false, one send at a time                      |
 | `POST /s/{id}/send-file`        | `{ to, mimeType, name, caption?, data: base64 }` returns `{ id }`; at most `MAX_FILE_BYTES`. JPEG, PNG, MP4 and audio show inline, the rest is a document |
 | `POST /s/{id}/avatar`           | `{ phone }` returns the profile picture; 404 when hidden or unset. Asked from WhatsApp once a day per number                                              |
 | `GET /s/{id}/media/{messageId}` | The file of a recently received message; 404 after a restart or after `MEDIA_CACHE` newer files                                                           |

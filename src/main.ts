@@ -141,13 +141,14 @@ async function adminRoute(request: IncomingMessage, response: ServerResponse, pa
 }
 
 async function send(rt: Runtime, request: IncomingMessage, response: ServerResponse) {
-  const { to, text } = await readJson(request)
+  const { to, text, typing = true } = await readJson(request)
   if (typeof to !== 'string' || !/^\d{8,15}$/.test(to)) throw new HttpError(400, 'invalid to')
   if (typeof text !== 'string' || !text.trim() || text.length > maxTextLength) {
     throw new HttpError(400, 'invalid text')
   }
+  if (typeof typing !== 'boolean') throw new HttpError(400, 'invalid typing')
   if (rt.status !== 'open') throw new HttpError(503, 'not connected')
-  reply(response, 200, { id: await sendText(rt, to, text) })
+  reply(response, 200, { id: await sendText(rt, to, text, typing) })
 }
 
 async function sendFileRoute(rt: Runtime, request: IncomingMessage, response: ServerResponse) {
